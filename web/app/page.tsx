@@ -5,25 +5,67 @@ import InvestorGrid from "./InvestorGrid";
 import RankPanel from "./RankPanel";
 import UpdatesPanel from "./UpdatesPanel";
 import AddFundPanel from "./AddFundPanel";
+import CreateListPanel from "./CreateListPanel";
+import LibraryPanel from "./LibraryPanel";
 
-// Three jobs. The Bible is the record; Updates is what a robot proposes adding
-// to it and is the only way anything automated gets in; Rank is where the record
-// gets used. The Bible opens first because the other two are worth nothing until
-// it is right.
+// The Bible is the record; Updates is what a robot proposes adding to it and is
+// the only way anything automated gets in; Rank is the record being used. Create
+// Investor List and the Library are the OUTPUT — the ICS a client actually
+// receives — and they come last in the bar because they are worth nothing until
+// the book underneath them is right.
 const TABS: [string, string][] = [
   ["investors", "Investor Bible"],
   ["updates", "Updates"],
   ["add", "Add a fund"],
   ["rank", "Rank a mandate"],
+  ["create", "Create Investor List"],
+  ["library", "Library"],
 ];
 
 export default function Page() {
   const [tab, setTab] = useState("investors");
+  // Saving a list hands its id to the Library so the tab opens on what you
+  // just made rather than on a wall of forty.
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
   const [viewer, setViewer] = useState<any>(null);
+  const [checked, setChecked] = useState(false);
 
   useEffect(() => {
-    fetch("/api/me").then((r) => r.json()).then((d) => setViewer(d.viewer));
+    fetch("/api/me")
+      .then((r) => r.json())
+      .then((d) => { setViewer(d.viewer); setChecked(true); });
   }, []);
+
+  // A valid Supabase session with no ACTIVE profile is the awkward case: the
+  // middleware waves it through because a user exists, then every API call
+  // refuses it. Rendering the app and letting each panel fail is how you get
+  // "Not signed in" on a screen belonging to someone who plainly is. Say what
+  // has actually happened, and — crucially — offer the way out, because the
+  // sign-out control normally lives in a header this person never reaches.
+  if (checked && !viewer) {
+    return (
+      <main style={{ maxWidth: 460, margin: "14vh auto", padding: "0 24px" }}>
+        <h1 style={{ fontSize: 20, fontWeight: 600, margin: "0 0 8px" }}>
+          This account has no access
+        </h1>
+        <p style={{ color: "#57534e", fontSize: 14, lineHeight: 1.5 }}>
+          You are signed in, but the account is not active for PE Intelligence.
+          Accounts outside Ardent are created inactive and have to be turned on
+          by an administrator.
+        </p>
+        <p style={{ color: "#57534e", fontSize: 14, lineHeight: 1.5 }}>
+          If you have an Ardent address, sign out and use that one.
+        </p>
+        <form action="/auth/signout" method="post">
+          <button type="submit" style={{ marginTop: 6, padding: "9px 18px",
+            borderRadius: 6, border: "none", background: "#1c1917", color: "#fff",
+            fontSize: 14, cursor: "pointer" }}>
+            Sign out
+          </button>
+        </form>
+      </main>
+    );
+  }
 
   return (
     <main style={{ maxWidth: 1800, margin: "0 auto", padding: "28px 24px 80px" }}>
@@ -62,7 +104,10 @@ export default function Page() {
       {tab === "investors" ? <InvestorGrid />
         : tab === "updates" ? <UpdatesPanel />
         : tab === "add" ? <AddFundPanel />
-        : <RankPanel />}
+        : tab === "rank" ? <RankPanel />
+        : tab === "create"
+          ? <CreateListPanel onSaved={(id) => { setJumpTo(id); }} />
+        : <LibraryPanel jumpTo={jumpTo} />}
     </main>
   );
 }
