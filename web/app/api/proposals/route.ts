@@ -92,10 +92,63 @@ export async function PATCH(req: NextRequest) {
         ])].filter(Boolean).join(",")
       : p.proposed_value;
 
-  // A contact proposal is not a field update — accepting it creates a person
-  // and attaches them to the firm. Same review, different consequence, so it
-  // gets its own branch rather than being forced through the column writer.
-  if (action !== "reject" && p.field === "contact") {
+  // Accepting a new_fund proposal CREATES the fund. It is the only action in
+  // this app that adds an investor without someone typing it into the Add a
+  // fund form, which is why it goes through the same review as a scrape.
+  //
+  // The name is deliberately all it creates. Region, cheque band and sector are
+  // on the sheets too, but a fund arriving with six half-known fields is worse
+  // than one arriving with a name and an honest gap — the Bible's own counters
+  // then say what is missing instead of hiding it behind plausible values.
+  if (action !== "reject" && p.field === "new_fund") {
+    const [rawName, hint] = String(finalValue || "").split("|");
+    const name = (rawName || p.proposed_name || "").trim();
+    if (!name) {
+      return NextResponse.json({ error: "That proposal has no name." }, { status: 400 });
+    }
+
+    // The harvest ran against a snapshot. Somebody may have added this fund by
+    // hand in the meantime, and creating it twice is the exact failure the
+    // Bible already carries three times over for Carlyle.
+    const { data: clash } = await supabase
+      .from("companies").select("id, legal_name").ilike("legal_name", name).maybeSingle();
+    if (clash) {
+      return NextResponse.json({
+        error: `"${clash.legal_name}" is already in the Bible. Reject this one.`,
+      }, { status: 409 });
+    }
+
+    const { data: company, error: coErr } = await supabase
+      .from("companies")
+      .insert({ legal_name: name, company_types: ["sponsor"], confidence: 0.8 })
+      .select("id").single();
+    if (coErr) return NextResponse.json({ error: coErr.message }, { status: 500 });
+
+    const { error: invErr } = await supabase.from("investors").insert({
+      company_id: company.id,
+      fund_types: hint ? [hint] : [],
+      last_audited: new Date().toISOString().slice(0, 10),
+    });
+    if (invErr) {
+      await supabase.from("companies").delete().eq("id", company.id);
+      return NextResponse.json({ error: invErr.message }, { status: 500 });
+    }
+
+    // The rationale says HOW MANY sheets, never WHICH CLIENTS. The evidence on
+    // the proposal names them so a reviewer can judge, but the client linkage
+    // is the confidential half of an ICS and it does not belong in a fund's
+    // permanent history.
+    const sheets = String(p.evidence_snippet || "").match(/On (\d+) Ardent control sheets/);
+    await supabase.from("investor_field_history").insert([{
+      company_id: company.id, field: "created",
+      old_value: null, new_value: name,
+      source: "ics_harvest",
+      rationale: note || (sheets
+        ? `named on ${sheets[1]} Ardent control sheets`
+        : "accepted from an Ardent control sheet"),
+      changed_by: viewer.id,
+    }]);
+  } else if (action !== "reject" && p.field === "contact") {
     const [rawName, email] = String(finalValue).split("|");
     const name = (rawName || "").trim() || (email || "").split("@")[0];
     const { data: person } = await supabase

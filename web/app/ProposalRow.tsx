@@ -12,7 +12,10 @@ import { CHEQUE_BANDS } from "@/lib/fields";
 // a bad value reaching the Bible.
 
 export type Proposal = {
-  id: string; company_id: string; legal_name: string; website: string | null;
+  // company_id is null on a new_fund proposal: the whole point of it is that
+  // the fund does not exist yet, so there is nothing to point at.
+  id: string; company_id: string | null; proposed_name: string | null;
+  legal_name: string; website: string | null;
   field: string; current_value: string | null; proposed_value: string | null;
   confidence: number; evidence_url: string | null; evidence_snippet: string | null;
   created_at: string;
@@ -21,7 +24,7 @@ export type Proposal = {
 export const FIELD_LABEL: Record<string, string> = {
   address_line: "Address", postcode: "Postcode", city: "City", phone: "Switchboard",
   website: "Website", description: "Description", fund_types: "Fund type",
-  contact: "Contact",
+  contact: "Contact", new_fund: "New fund",
 };
 
 // Fields with a closed vocabulary amend through a dropdown, never a text box.
@@ -47,6 +50,12 @@ export function show(field: string, value: string | null) {
   if (field === "contact") {
     const [name, email] = value.split("|");
     return name ? `${name} — ${email}` : email;
+  }
+  // "BGF|vc" is storage, not prose. The type is shown in brackets because an
+  // unclassified fund is a different thing to accept from a classified one.
+  if (field === "new_fund") {
+    const [name, hint] = value.split("|");
+    return hint ? `${name} (${fundTypesLabel([hint])})` : name;
   }
   return value;
 }
@@ -77,6 +86,14 @@ export default function ProposalRow({ p, onDecided }:
   // and it is also this" — is already filled in and you untick rather than
   // retype.
   function startAmend() {
+    // Amending a new fund means correcting the NAME — "Reed Elsvier Ventures"
+    // is on four sheets and spelled wrong on all of them. The type hint is
+    // dropped rather than exposed as pipe syntax; an accepted fund's type is
+    // editable on its own record a moment later.
+    if (p.field === "new_fund") {
+      setAmending((p.proposed_value || "").split("|")[0] || p.proposed_name || "");
+      return;
+    }
     setAmending(MULTI.has(p.field)
       ? [...new Set([
           ...(p.current_value || "").split(",").filter(Boolean),

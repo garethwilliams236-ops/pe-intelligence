@@ -43,9 +43,12 @@ export default function UpdatesPanel() {
   const byFund = useMemo(() => {
     const map = new Map<string, Proposal[]>();
     for (const r of rows) {
-      const list = map.get(r.company_id) || [];
+      // A proposal that a fund should EXIST has no company_id to group on, and
+      // each is its own decision, so each gets its own card keyed by its id.
+      const key = r.company_id ?? `new:${r.id}`;
+      const list = map.get(key) || [];
       list.push(r);
-      map.set(r.company_id, list);
+      map.set(key, list);
     }
     return [...map.entries()];
   }, [rows]);
@@ -112,9 +115,18 @@ export default function UpdatesPanel() {
           borderRadius: 10, padding: 16, marginBottom: 12 }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 10 }}>
             <strong style={{ fontSize: 15 }}>{items[0].legal_name}</strong>
-            <a href={`/investor/${companyId}`} style={{ fontSize: 12.5, color: "#78716c" }}>
-              fund page →
-            </a>
+            {items[0].company_id ? (
+              <a href={`/investor/${companyId}`}
+                style={{ fontSize: 12.5, color: "#78716c" }}>
+                fund page →
+              </a>
+            ) : (
+              <span style={{ fontSize: 11, padding: "1px 6px", borderRadius: 4,
+                background: "#fffbeb", border: "1px solid #fde68a",
+                color: "#92400e" }}>
+                not in the Bible
+              </span>
+            )}
             {/* The scraper read this site — being able to look at it yourself is
                 the difference between reviewing a proposal and trusting one. */}
             <WebLink url={items[0].website} />
