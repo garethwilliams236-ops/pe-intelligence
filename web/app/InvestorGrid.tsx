@@ -332,17 +332,18 @@ export default function InvestorGrid() {
             <thead>
               <tr>
                 <th style={th}>Investor</th>
+                {/* The screening three sit HERE, against the name, because
+                    screening is a per-fund judgement made while reading the
+                    name — not something you do after scanning six other
+                    columns. Eye travel is the whole cost of 1,400 decisions. */}
+                <th style={{ ...th, width: 150 }}>
+                  Qual · Eng · Pri
+                </th>
                 <th style={th}>Fund type</th>
                 <th style={th}>Invests in</th>
                 <th style={th}>Cheque</th>
                 <th style={th}>Key contact</th>
                 <th style={th}>Team</th>
-                {/* The screening three. Narrow, and ordered the way a fund is
-                    judged: is it any good, do they know us, does it go near
-                    the top. */}
-                <th style={{ ...th, width: 54, textAlign: "center" }}>Qual</th>
-                <th style={{ ...th, width: 54, textAlign: "center" }}>Eng</th>
-                <th style={{ ...th, width: 54, textAlign: "center" }}>Pri</th>
                 <th style={th}>Audited</th>
               </tr>
             </thead>
@@ -369,6 +370,15 @@ export default function InvestorGrid() {
                       </span>
                     )}
                   </td>
+                  <td style={{ ...td, padding: "4px 6px" }}
+                    onClick={(e) => e.stopPropagation()}>
+                    <div style={{ display: "flex", gap: 3 }}>
+                      {SCORE_FIELDS.map(([key, label]) => (
+                        <ScoreCell key={key} companyId={r.company_id} field={key}
+                          label={label} value={r[key]} onSaved={load} />
+                      ))}
+                    </div>
+                  </td>
                   <td style={td}>
                     {(r.fund_types || []).length
                       ? fundTypesLabel(r.fund_types) : <span style={gap}>—</span>}
@@ -393,14 +403,6 @@ export default function InvestorGrid() {
                     {r.team_size || ""}
                     {r.team_with_email ? ` · ${r.team_with_email} reachable` : ""}
                   </td>
-                  {(["quality_score", "engagement_level", "priority"] as const)
-                    .map((key) => (
-                      <td key={key} style={{ ...td, textAlign: "center", padding: "4px 2px" }}
-                        onClick={(e) => e.stopPropagation()}>
-                        <ScoreCell companyId={r.company_id} field={key}
-                          value={r[key]} onSaved={load} />
-                      </td>
-                    ))}
                   <td style={{ ...td, color: "#a8a29e", fontSize: 12.5 }}>
                     {r.last_audited || ""}
                   </td>
@@ -418,6 +420,16 @@ export default function InvestorGrid() {
   );
 }
 
+// Ordered the way a fund is judged: is it any good, do they know us, does it
+// go near the top. The label rides along so hovering a bare dropdown says
+// which of the three it is — three identical boxes in a row are unreadable
+// without it.
+const SCORE_FIELDS = [
+  ["quality_score", "Quality"],
+  ["engagement_level", "Engagement"],
+  ["priority", "Priority"],
+] as const;
+
 // One screening score, changed without leaving the list.
 //
 // This is the whole point of putting them in the table: screening 1,285 funds
@@ -428,9 +440,10 @@ export default function InvestorGrid() {
 // and without it every score you set would also open a record you did not
 // want. The select saves on change; there is no Save button because there is
 // nothing to get wrong, and a wrong number is one more click to correct.
-function ScoreCell({ companyId, field, value, onSaved }: {
+function ScoreCell({ companyId, field, label, value, onSaved }: {
   companyId: string;
   field: "quality_score" | "engagement_level" | "priority";
+  label: string;
   value: number | null;
   onSaved: () => void;
 }) {
@@ -462,14 +475,20 @@ function ScoreCell({ companyId, field, value, onSaved }: {
   return (
     <select value={local ?? ""} disabled={busy}
       onChange={(e) => set(e.target.value)}
-      title={failed ? "That did not save — try again" : undefined}
+      title={failed ? `${label} did not save — try again` : label}
       style={{
-        width: 46, padding: "2px 1px", fontSize: 12.5, textAlign: "center",
+        width: 58, padding: "2px 1px", fontSize: 12.5, textAlign: "center",
         cursor: "pointer", borderRadius: 5, background: "#fff",
         border: "1px solid " + (failed ? "#b91c1c" : local ? "#d6d3d1" : "#f5f5f4"),
-        color: local ? "#1c1917" : "#d6d3d1",
+        // TBD reads as a prompt rather than a value: amber is the colour this
+        // app already uses for "we do not know this yet", in the Bible's gap
+        // counters and on every unfilled field of a fund page.
+        color: failed ? "#b91c1c" : local ? "#1c1917" : "#b45309",
       }}>
-      <option value="">–</option>
+      {/* Never scored is NOT nought. A fund nobody has discussed and a fund
+          discussed and judged poor are different facts, and a 1 would assert
+          the second. TBD says which this is. */}
+      <option value="">TBD</option>
       {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
     </select>
   );
