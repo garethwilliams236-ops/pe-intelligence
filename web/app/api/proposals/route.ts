@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { db, selectAll } from "@/lib/db";
 import { requireEditor, requireUser } from "@/lib/auth";
+import { findCandidates, isAcronymOf, Named, normalise } from "@/lib/names";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,13 @@ export async function GET(req: NextRequest) {
   const { data, error } = await q;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  if (only) return NextResponse.json({ rows: data || [] });
+  // A new_fund proposal is the one kind a reviewer cannot judge from the row
+  // alone: "is BGF already in here under another name" needs the book beside
+  // it. The book is fetched ONCE and matched in memory — 1,300 names against
+  // 192 proposals is milliseconds, and the alternative is a query per row.
+  const rows = await withCandidates(supabase, data || []);
+
+  if (only) return NextResponse.json({ rows });
 
   const { data: runs } = await supabase
     .from("investor_update_runs")
@@ -52,7 +59,33 @@ export async function GET(req: NextRequest) {
     .select("id", { count: "exact", head: true })
     .neq("status", "pending");
 
-  return NextResponse.json({ rows: data || [], runs: runs || [], reviewed: reviewed ?? 0 });
+  return NextResponse.json({ rows, runs: runs || [], reviewed: reviewed ?? 0 });
+}
+
+async function withCandidates(supabase: any, rows: any[]): Promise<any[]> {
+  if (!rows.some((r) => r.field === "new_fund")) return rows;
+
+  const { rows: funds } = await selectAll<any>(
+    "v_investor_universe", "company_id, legal_name");
+  const book: Named[] = (funds || []).map((f: any) => ({
+    company_id: f.company_id, legal_name: f.legal_name,
+  }));
+
+  // Aliases count as names the book already answers to — that is the whole
+  // point of recording one. Restricted to companies that are investors, since
+  // the table also holds portfolio companies.
+  const investorIds = new Set(book.map((b) => b.company_id));
+  const { data: aliases } = await supabase
+    .from("company_aliases").select("company_id, alias");
+  for (const a of aliases || []) {
+    if (investorIds.has(a.company_id)) {
+      book.push({ company_id: a.company_id, legal_name: a.alias });
+    }
+  }
+
+  return rows.map((r) => r.field === "new_fund"
+    ? { ...r, candidates: findCandidates(r.proposed_name || r.legal_name, book) }
+    : r);
 }
 
 // PATCH -> accept, amend or reject one proposal.
@@ -66,7 +99,7 @@ export async function PATCH(req: NextRequest) {
   const { viewer, deny } = await requireEditor();
   if (deny) return deny;
   const { id, action, value, note } = await req.json();
-  if (!id || !["accept", "amend", "reject"].includes(action)) {
+  if (!id || !["accept", "amend", "reject", "alias"].includes(action)) {
     return NextResponse.json({ error: "id and a valid action required" }, { status: 400 });
   }
   const supabase = db();
@@ -92,6 +125,69 @@ export async function PATCH(req: NextRequest) {
         ])].filter(Boolean).join(",")
       : p.proposed_value;
 
+  // "This is another name for a fund I already have." Neither accept nor
+  // reject fits it: accepting creates the duplicate, rejecting throws away the
+  // knowledge that the two are the same. Recording an alias keeps it, and the
+  // name resolver then matches it everywhere — so the next harvest will not
+  // re-propose it, and ics_load starts resolving outcomes it currently drops.
+  if (action === "alias") {
+    if (p.field !== "new_fund") {
+      return NextResponse.json(
+        { error: "Only a proposed fund can be an alias of another." }, { status: 400 });
+    }
+    const targetId = String(value || "").trim();
+    const aliasName = (p.proposed_name || "").trim();
+    if (!targetId || !aliasName) {
+      return NextResponse.json({ error: "Pick a fund to alias it to." }, { status: 400 });
+    }
+    const { data: target } = await supabase
+      .from("companies").select("id, legal_name").eq("id", targetId).maybeSingle();
+    if (!target) {
+      return NextResponse.json({ error: "No such fund." }, { status: 404 });
+    }
+
+    // Already recorded is success, not an error — two reviewers reaching the
+    // same conclusion should not produce a failure.
+    const { data: have } = await supabase
+      .from("company_aliases").select("id, alias").eq("company_id", targetId);
+    const already = (have || []).some(
+      (a: any) => normalise(a.alias) === normalise(aliasName));
+
+    if (!already) {
+      const { error: aliasErr } = await supabase.from("company_aliases").insert({
+        company_id: targetId,
+        alias: aliasName,
+        // "BGF" for Business Growth Fund is an abbreviation; "Sillicon Valley
+        // Bank" for Silicon Valley Bank is a trading name at worst. The
+        // distinction is cosmetic but the column exists, so fill it honestly.
+        alias_type: isAcronymOf(aliasName, target.legal_name) ? "abbreviation" : "trading",
+      });
+      if (aliasErr) {
+        return NextResponse.json({ error: aliasErr.message }, { status: 500 });
+      }
+      await supabase.from("investor_field_history").insert([{
+        company_id: targetId, field: "alias",
+        old_value: null, new_value: aliasName,
+        source: "ics_harvest",
+        rationale: note || `also named on Ardent control sheets as "${aliasName}"`,
+        changed_by: viewer.id,
+      }]);
+    }
+
+    const { error: updErr2 } = await supabase
+      .from("investor_update_proposals")
+      .update({
+        status: "amended",
+        final_value: `alias of ${target.legal_name}`,
+        reviewed_at: new Date().toISOString(),
+        reviewed_by: viewer.id,
+        note: note || null,
+      })
+      .eq("id", id);
+    if (updErr2) return NextResponse.json({ error: updErr2.message }, { status: 500 });
+    return NextResponse.json({ ok: true, action, alias_of: target.legal_name });
+  }
+
   // Accepting a new_fund proposal CREATES the fund. It is the only action in
   // this app that adds an investor without someone typing it into the Add a
   // fund form, which is why it goes through the same review as a scrape.
@@ -115,6 +211,20 @@ export async function PATCH(req: NextRequest) {
     if (clash) {
       return NextResponse.json({
         error: `"${clash.legal_name}" is already in the Bible. Reject this one.`,
+      }, { status: 409 });
+    }
+
+    // And against the ALIASES, because recording "BGF" against Business Growth
+    // Fund is only worth doing if it then stops BGF being created separately.
+    const { data: aliasClash } = await supabase
+      .from("company_aliases")
+      .select("company_id, alias, companies(legal_name)")
+      .ilike("alias", name).maybeSingle();
+    if (aliasClash) {
+      return NextResponse.json({
+        error: `"${name}" is already recorded as another name for `
+          + `"${(aliasClash as any).companies?.legal_name || "a fund in the Bible"}". `
+          + "Reject this one.",
       }, { status: 409 });
     }
 

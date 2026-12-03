@@ -16,6 +16,11 @@ export type Proposal = {
   // the fund does not exist yet, so there is nothing to point at.
   id: string; company_id: string | null; proposed_name: string | null;
   legal_name: string; website: string | null;
+  // Only on a new_fund proposal: funds already in the book that might be the
+  // same firm. Computed server-side so the reviewer is not asked to remember
+  // 1,300 names.
+  candidates?: { company_id: string; legal_name: string; test: string;
+    note: string }[];
   field: string; current_value: string | null; proposed_value: string | null;
   confidence: number; evidence_url: string | null; evidence_snippet: string | null;
   created_at: string;
@@ -158,6 +163,33 @@ export default function ProposalRow({ p, onDecided }:
           ) : (
             <div style={{ fontSize: 14, marginTop: 2 }}>
               {show(p.field, p.proposed_value)}
+            </div>
+          )}
+          {/* The duplicate question, answered before the Accept is pressed
+              rather than after. Carlyle is in the book three times because
+              nothing ever showed the reviewer what was already there. */}
+          {!!p.candidates?.length && (
+            <div style={{ marginTop: 6, padding: "7px 9px", borderRadius: 6,
+              background: "#fffbeb", border: "1px solid #fde68a" }}>
+              <div style={{ fontSize: 11.5, color: "#92400e", marginBottom: 5 }}>
+                Possibly already in the Bible — if so, record it as another name
+                rather than creating a second record:
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                {p.candidates.map((c) => (
+                  <button key={`${c.company_id}:${c.test}`} disabled={busy}
+                    title={c.note}
+                    onClick={() => decide("alias", c.company_id)}
+                    style={{ padding: "3px 8px", borderRadius: 5, fontSize: 11.5,
+                      cursor: "pointer", border: "1px solid #d6d3d1",
+                      background: "#fff", color: "#44403c" }}>
+                    same as {c.legal_name}
+                    <span style={{ color: "#a8a29e", marginLeft: 5 }}>
+                      {c.test}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
           {p.evidence_snippet && (
