@@ -115,7 +115,7 @@ export default function RecordEditor({
         {f.editor === "score" && (
           <select style={field} value={draft[f.key] ?? ""}
             onChange={(e) => set(e.target.value === "" ? "" : Number(e.target.value))}>
-            <option value="">TBD — not discussed yet</option>
+            <option value="">tbd — not discussed yet</option>
             {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
         )}

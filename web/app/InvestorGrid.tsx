@@ -18,6 +18,7 @@ export type Row = {
   grade: string | null; never_approach: boolean; holdings: number;
   status: string; status_note: string | null; merged_into_id: string | null;
   merged_into_name: string | null; hidden: boolean;
+  last_interaction_at: string | null;
   team_size: number; team_with_email: number;
   key_contact: string | null; key_contact_title: string | null;
   key_contact_has_email: boolean;
@@ -336,13 +337,24 @@ export default function InvestorGrid() {
                     screening is a per-fund judgement made while reading the
                     name — not something you do after scanning six other
                     columns. Eye travel is the whole cost of 1,400 decisions. */}
-                <th style={{ ...th, width: 150 }}>
-                  Qual · Eng · Pri
+                <th style={{ ...th, width: SCORE_W * 3 + 30, padding: "8px 0 8px 4px" }}>
+                  <div style={{ display: "flex", gap: 3 }}>
+                    {SCORE_FIELDS.map(([key, full, short]) => (
+                      <span key={key} title={full}
+                        style={{ width: SCORE_W, textAlign: "center" }}>
+                        {short}
+                      </span>
+                    ))}
+                  </div>
                 </th>
-                <th style={th}>Fund type</th>
+                {/* Centred and narrow: a fund type is a short token, and left
+                    alignment across a wide column leaves the eye travelling
+                    for nothing. */}
+                <th style={{ ...th, width: 120, textAlign: "center" }}>Fund type</th>
                 <th style={th}>Invests in</th>
                 <th style={th}>Cheque</th>
                 <th style={th}>Key contact</th>
+                <th style={{ ...th, width: 96 }}>Last contacted</th>
                 <th style={th}>Team</th>
                 <th style={th}>Audited</th>
               </tr>
@@ -370,7 +382,7 @@ export default function InvestorGrid() {
                       </span>
                     )}
                   </td>
-                  <td style={{ ...td, padding: "4px 6px" }}
+                  <td style={{ ...td, padding: "4px 26px 4px 4px" }}
                     onClick={(e) => e.stopPropagation()}>
                     <div style={{ display: "flex", gap: 3 }}>
                       {SCORE_FIELDS.map(([key, label]) => (
@@ -379,7 +391,7 @@ export default function InvestorGrid() {
                       ))}
                     </div>
                   </td>
-                  <td style={td}>
+                  <td style={{ ...td, textAlign: "center" }}>
                     {(r.fund_types || []).length
                       ? fundTypesLabel(r.fund_types) : <span style={gap}>—</span>}
                   </td>
@@ -398,6 +410,12 @@ export default function InvestorGrid() {
                           )}
                         </>
                       : <span style={gap}>—</span>}
+                  </td>
+                  {/* Blank, not a dash: an em-dash in a date column reads as
+                      "none ever" when it only means "nothing logged here yet".
+                      Nothing is the honest rendering of nothing. */}
+                  <td style={{ ...td, fontSize: 12.5 }}>
+                    {r.last_interaction_at ? r.last_interaction_at.slice(0, 10) : ""}
                   </td>
                   <td style={{ ...td, color: "#a8a29e", fontSize: 12.5 }}>
                     {r.team_size || ""}
@@ -425,10 +443,15 @@ export default function InvestorGrid() {
 // which of the three it is — three identical boxes in a row are unreadable
 // without it.
 const SCORE_FIELDS = [
-  ["quality_score", "Quality"],
-  ["engagement_level", "Engagement"],
-  ["priority", "Priority"],
+  ["quality_score", "Quality", "Qual"],
+  ["engagement_level", "Engagement", "Eng"],
+  ["priority", "Priority", "Pri"],
 ] as const;
+
+// One number, used by the header labels and the dropdowns alike. Two
+// independent width values drift the moment either is touched, and a label
+// half a box off its control is worse than no label.
+const SCORE_W = 52;
 
 // One screening score, changed without leaving the list.
 //
@@ -477,18 +500,21 @@ function ScoreCell({ companyId, field, label, value, onSaved }: {
       onChange={(e) => set(e.target.value)}
       title={failed ? `${label} did not save — try again` : label}
       style={{
-        width: 58, padding: "2px 1px", fontSize: 12.5, textAlign: "center",
+        width: SCORE_W, padding: "2px 1px", fontSize: 12.5, textAlign: "center",
         cursor: "pointer", borderRadius: 5, background: "#fff",
         border: "1px solid " + (failed ? "#b91c1c" : local ? "#d6d3d1" : "#f5f5f4"),
-        // TBD reads as a prompt rather than a value: amber is the colour this
-        // app already uses for "we do not know this yet", in the Bible's gap
-        // counters and on every unfilled field of a fund page.
-        color: failed ? "#b91c1c" : local ? "#1c1917" : "#b45309",
+        // Black, lower case and italic. Amber was the colour used for a gap
+        // elsewhere in the app, but a gap counter is read once and a column of
+        // 1,400 of these is read continuously — at that density a warning
+        // colour is just noise. Italic carries "not a value yet" without
+        // shouting.
+        color: failed ? "#b91c1c" : "#1c1917",
+        fontStyle: local ? "normal" : "italic",
       }}>
       {/* Never scored is NOT nought. A fund nobody has discussed and a fund
           discussed and judged poor are different facts, and a 1 would assert
           the second. TBD says which this is. */}
-      <option value="">TBD</option>
+      <option value="">tbd</option>
       {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
     </select>
   );

@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
     "never_approach, holdings, status, status_note, merged_into_id, " +
     "merged_into_name, hidden, team_size, team_with_email, key_contact, " +
     "key_contact_title, key_contact_has_email, city, website, address_line, " +
-    "postcode, phone",
+    "postcode, phone, last_interaction_at",
     "legal_name",
   );
   if (error) return NextResponse.json({ error }, { status: 500 });
