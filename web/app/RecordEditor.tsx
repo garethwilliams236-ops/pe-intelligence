@@ -109,6 +109,17 @@ export default function RecordEditor({
           </div>
         )}
 
+        {/* A 1-5 screening score. The same control as the Bible's own columns,
+            so a number set on the list and a number set on the record are the
+            same act — there is no second way to say 3. */}
+        {f.editor === "score" && (
+          <select style={field} value={draft[f.key] ?? ""}
+            onChange={(e) => set(e.target.value === "" ? "" : Number(e.target.value))}>
+            <option value="">— not scored —</option>
+            {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        )}
+
         {(f.editor === "text" || f.editor === "number") && (
           <input style={field} type={f.editor === "number" ? "number" : "text"}
             value={draft[f.key] ?? ""} onChange={(e) => set(e.target.value)} />

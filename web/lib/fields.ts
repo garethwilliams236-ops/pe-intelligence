@@ -5,7 +5,7 @@
 
 import { ARDENT_FUND_TYPES } from "@/lib/rank";
 
-export type Editor = "select" | "chips" | "text" | "textarea" | "number";
+export type Editor = "select" | "chips" | "text" | "textarea" | "number" | "score";
 
 export type FieldDef = {
   key: string;
@@ -41,9 +41,13 @@ export const EDITABLE: FieldDef[] = [
   { key: "invest_geographies", label: "Invests in", editor: "chips", options: GEOGRAPHIES,
     hint: "Where the money goes, not where the office is." },
   { key: "ardent_sector", label: "Sector", editor: "text" },
-  { key: "quality_score", label: "Quality", editor: "number", hint: "1–5." },
-  { key: "priority", label: "Priority", editor: "text" },
-  { key: "engagement_level", label: "Engagement", editor: "text" },
+  { key: "quality_score", label: "Quality", editor: "score",
+    hint: "1–5. How good a fund this is." },
+  { key: "engagement_level", label: "Engagement", editor: "score",
+    hint: "1–5. How warm the relationship is. Never a ranking signal — a fund "
+      + "that has not engaged is not a fund that does not fit." },
+  { key: "priority", label: "Priority", editor: "score",
+    hint: "1–5. Where it sits in the queue." },
   { key: "key_investments", label: "Key investments", editor: "textarea" },
 ];
 

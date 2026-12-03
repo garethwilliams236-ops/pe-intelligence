@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, selectAll } from "@/lib/db";
 import { COMPANY_KEYS, PATCHABLE, sameValue } from "@/lib/fields";
+
+// Screening scores: smallint, 1-5, checked in the database. Listed here
+// because the generic field loop writes whatever it is handed.
+const SCORES = new Set(["quality_score", "engagement_level", "priority"]);
 import { requireEditor, requireUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -194,9 +198,15 @@ export async function PATCH(req: NextRequest) {
   for (const [field, raw] of Object.entries(changes as Record<string, unknown>)) {
     if (!PATCHABLE.includes(field)) continue;          // never trust the client's field list
     let value = raw;
-    if (field === "quality_score") {
-      value = raw === "" || raw == null ? null : Number(raw);
-      if (value !== null && Number.isNaN(value)) continue;
+    // The three screening scores are smallint 1-5 as of migration 0034, and
+    // the database will refuse a string. An empty selection is null, not 0:
+    // "not scored" and "scored 1" are different facts about a fund.
+    if (SCORES.has(field)) {
+      // Narrowed through a local, because `value` is `unknown` here and a
+      // range comparison on it will not type-check.
+      const n = raw === "" || raw == null ? null : Number(raw);
+      if (n !== null && (Number.isNaN(n) || n < 1 || n > 5)) continue;
+      value = n;
     }
     if (field === "invest_geographies" || field === "fund_types") {
       value = Array.isArray(raw) ? raw : [];

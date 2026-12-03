@@ -13,8 +13,8 @@ export type Row = {
   company_id: string; legal_name: string; country_code: string | null;
   fund_types: string[]; invest_geographies: string[]; ardent_sector: string | null;
   check_band: string | null; cheque_min: number | null; cheque_max: number | null;
-  cheque_source: string | null; engagement_level: string | null;
-  quality_score: number | null; priority: string | null; last_audited: string | null;
+  cheque_source: string | null; engagement_level: number | null;
+  quality_score: number | null; priority: number | null; last_audited: string | null;
   grade: string | null; never_approach: boolean; holdings: number;
   status: string; status_note: string | null; merged_into_id: string | null;
   merged_into_name: string | null; hidden: boolean;
@@ -337,6 +337,12 @@ export default function InvestorGrid() {
                 <th style={th}>Cheque</th>
                 <th style={th}>Key contact</th>
                 <th style={th}>Team</th>
+                {/* The screening three. Narrow, and ordered the way a fund is
+                    judged: is it any good, do they know us, does it go near
+                    the top. */}
+                <th style={{ ...th, width: 54, textAlign: "center" }}>Qual</th>
+                <th style={{ ...th, width: 54, textAlign: "center" }}>Eng</th>
+                <th style={{ ...th, width: 54, textAlign: "center" }}>Pri</th>
                 <th style={th}>Audited</th>
               </tr>
             </thead>
@@ -387,6 +393,14 @@ export default function InvestorGrid() {
                     {r.team_size || ""}
                     {r.team_with_email ? ` · ${r.team_with_email} reachable` : ""}
                   </td>
+                  {(["quality_score", "engagement_level", "priority"] as const)
+                    .map((key) => (
+                      <td key={key} style={{ ...td, textAlign: "center", padding: "4px 2px" }}
+                        onClick={(e) => e.stopPropagation()}>
+                        <ScoreCell companyId={r.company_id} field={key}
+                          value={r[key]} onSaved={load} />
+                      </td>
+                    ))}
                   <td style={{ ...td, color: "#a8a29e", fontSize: 12.5 }}>
                     {r.last_audited || ""}
                   </td>
@@ -401,6 +415,63 @@ export default function InvestorGrid() {
         <RecordPanel id={openId} book={rows} onClose={() => setOpenId(null)} onSaved={load} />
       )}
     </div>
+  );
+}
+
+// One screening score, changed without leaving the list.
+//
+// This is the whole point of putting them in the table: screening 1,285 funds
+// means a judgement every few seconds, and opening a record panel to set one
+// number would make it an afternoon's work instead of twenty minutes.
+//
+// stopPropagation on the cell matters — the row's own click opens the panel,
+// and without it every score you set would also open a record you did not
+// want. The select saves on change; there is no Save button because there is
+// nothing to get wrong, and a wrong number is one more click to correct.
+function ScoreCell({ companyId, field, value, onSaved }: {
+  companyId: string;
+  field: "quality_score" | "engagement_level" | "priority";
+  value: number | null;
+  onSaved: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [local, setLocal] = useState<number | null>(value);
+  const [failed, setFailed] = useState(false);
+
+  // The grid reloads after every save, so the prop is the truth once it lands.
+  useEffect(() => { setLocal(value); }, [value]);
+
+  async function set(next: string) {
+    const n = next === "" ? null : Number(next);
+    setBusy(true); setFailed(false);
+    const before = local;
+    setLocal(n);                       // optimistic: the list must feel instant
+    const res = await fetch("/api/investors", {
+      method: "PATCH", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        company_id: companyId, changes: { [field]: n },
+        rationale: "screened in the Bible",
+      }),
+    });
+    const out = await res.json();
+    setBusy(false);
+    if (out.error) { setLocal(before); setFailed(true); return; }
+    onSaved();
+  }
+
+  return (
+    <select value={local ?? ""} disabled={busy}
+      onChange={(e) => set(e.target.value)}
+      title={failed ? "That did not save — try again" : undefined}
+      style={{
+        width: 46, padding: "2px 1px", fontSize: 12.5, textAlign: "center",
+        cursor: "pointer", borderRadius: 5, background: "#fff",
+        border: "1px solid " + (failed ? "#b91c1c" : local ? "#d6d3d1" : "#f5f5f4"),
+        color: local ? "#1c1917" : "#d6d3d1",
+      }}>
+      <option value="">–</option>
+      {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+    </select>
   );
 }
 
